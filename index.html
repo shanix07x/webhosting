@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkHost — Free TG Cloud Web Hosting</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: #090d16; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 24px; width: 100%; max-width: 480px; box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
+    h2 { margin: 0 0 6px; font-size: 22px; color: #38bdf8; }
+    p.sub { margin: 0 0 18px; font-size: 13px; color: #94a3b8; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #94a3b8; cursor: pointer; font-weight: 600; }
+    .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    label { display: block; font-size: 13px; color: #cbd5e1; margin: 12px 0 6px; }
+    input, textarea { width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 14px; outline: none; }
+    input:focus, textarea:focus { border-color: #38bdf8; }
+    button.primary { width: 100%; margin-top: 16px; padding: 12px; border-radius: 8px; border: none; background: #2563eb; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    button.primary:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
+    .status { font-size: 13px; margin-top: 6px; font-weight: 600; min-height: 18px; }
+    .ok { color: #22c55e; }
+    .err { color: #ef4444; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f2937; padding-bottom: 12px; margin-bottom: 14px; }
+    .logout { background: #dc2626; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; font-weight: 600; }
+    .site-list { margin-top: 18px; border-top: 1px solid #1f2937; padding-top: 14px; }
+    .site-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 12px; border-radius: 8px; margin-top: 8px; border: 1px solid #1e293b; font-size: 13px; }
+    .site-item a { color: #38bdf8; text-decoration: none; font-weight: 600; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. SIGN IN / SIGN UP SCREEN -->
+  <div class="card" id="authBox">
+    <h2>LinkHost TG Cloud</h2>
+    <p class="sub">Apni website host karne ke liye Sign In ya Sign Up karein</p>
+
+    <div class="tabs">
+      <button class="tab active" id="tabLogin" onclick="switchMode('login')">Sign In</button>
+      <button class="tab" id="tabSignup" onclick="switchMode('signup')">Sign Up</button>
+    </div>
+
+    <label>Username</label>
+    <input type="text" id="authUser" placeholder="Username dalein (e.g. shani_dev)" />
+
+    <label>Password</label>
+    <input type="password" id="authPass" placeholder="Password dalein" />
+
+    <div id="authMsg" class="status err"></div>
+    <button class="primary" id="authBtn" onclick="handleAuth()">Sign In</button>
+  </div>
+
+  <!-- 2. DASHBOARD SCREEN -->
+  <div class="card hidden" id="dashBox">
+    <div class="topbar">
+      <div>
+        <strong style="color:#38bdf8;">@<span id="userLabel"></span></strong>
+        <div style="font-size:11px; color:#94a3b8;">TG Cloud Hosting Active</div>
+      </div>
+      <button class="logout" onclick="logout()">Logout</button>
+    </div>
+
+    <label>Custom Link Name (linkhost.vercel.app/name)</label>
+    <input type="text" id="siteName" placeholder="e.g. my-portfolio" oninput="checkName()" />
+    <div id="nameStatus" class="status"></div>
+
+    <label>HTML File Upload karein ya Code Paste karein</label>
+    <input type="file" id="htmlFile" accept=".html,.htm" onchange="loadFile(event)" />
+    <textarea id="htmlCode" rows="5" placeholder="<h1>Welcome to my site!</h1>" style="margin-top:8px;"></textarea>
+
+    <button class="primary" id="deployBtn" onclick="deploySite()" disabled>Deploy Website</button>
+    <div id="deployResult" style="margin-top:12px; font-size:14px;"></div>
+
+    <div class="site-list">
+      <strong style="font-size:13px; color:#cbd5e1;">Mere Hosted Links:</strong>
+      <div id="mySitesContainer"></div>
+    </div>
+  </div>
+
+  <script>
+    const WORKER_URL = "https://live.guptagudiya080.workers.dev";
+
+    const slug = window.location.pathname.replace(/^\/+|\/+$/g, "");
+
+    if (slug) {
+      document.body.innerHTML = "<p style='color:#94a3b8; font-family:sans-serif;'>Loading website...</p>";
+      fetch(`${WORKER_URL}/site?name=${encodeURIComponent(slug)}`)
+        .then(res => res.text())
+        .then(html => {
+          document.open();
+          document.write(html);
+          document.close();
+        })
+        .catch(() => {
+          document.body.innerHTML = "<h2>Error loading site</h2>";
+        });
+    }
+
+    let authMode = "login";
+    let currentUser = JSON.parse(localStorage.getItem("tg_host_user") || "null");
+
+    if (!slug && currentUser) {
+      showDashboard();
+    }
+
+    function switchMode(mode) {
+      authMode = mode;
+      document.getElementById("tabLogin").classList.toggle("active", mode === "login");
+      document.getElementById("tabSignup").classList.toggle("active", mode === "signup");
+      document.getElementById("authBtn").textContent = mode === "login" ? "Sign In" : "Create Account";
+      document.getElementById("authMsg").textContent = "";
+    }
+
+    async function handleAuth() {
+      const username = document.getElementById("authUser").value.trim().toLowerCase();
+      const password = document.getElementById("authPass").value.trim();
+      const msgEl = document.getElementById("authMsg");
+      const btn = document.getElementById("authBtn");
+
+      if (!username || !password) {
+        msgEl.textContent = "Username aur Password dono bharein!";
+        return;
+      }
+
+      btn.disabled = true;
+      msgEl.textContent = "Please wait...";
+
+      try {
+        const res = await fetch(`${WORKER_URL}/${authMode}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+
+        if (!data.ok) {
+          msgEl.className = "status err";
+          msgEl.textContent = data.error || "Authentication failed";
+        } else {
+          currentUser = { username: data.username, password, sites: data.sites || [] };
+          localStorage.setItem("tg_host_user", JSON.stringify(currentUser));
+          showDashboard();
+        }
+      } catch (e) {
+        msgEl.textContent = "Worker se connect nahi ho paya!";
+      }
+      btn.disabled = false;
+    }
+
+    function showDashboard() {
+      document.getElementById("authBox").classList.add("hidden");
+      document.getElementById("dashBox").classList.remove("hidden");
+      document.getElementById("userLabel").textContent = currentUser.username;
+      renderSites();
+    }
+
+    function logout() {
+      localStorage.removeItem("tg_host_user");
+      location.reload();
+    }
+
+    function renderSites() {
+      const container = document.getElementById("mySitesContainer");
+      const sites = currentUser.sites || [];
+      if (sites.length === 0) {
+        container.innerHTML = "<p style='font-size:12px; color:#64748b;'>Abhi tak koi site deploy nahi ki gayi hai.</p>";
+        return;
+      }
+      container.innerHTML = sites.map(s => {
+        const link = `${window.location.origin}/${s}`;
+        return `<div class="site-item"><span>/${s}</span><a href="${link}" target="_blank">Open ↗</a></div>`;
+      }).join("");
+    }
+
+    let checkTimer;
+    function checkName() {
+      clearTimeout(checkTimer);
+      const name = document.getElementById("siteName").value.trim().toLowerCase();
+      const statusEl = document.getElementById("nameStatus");
+      const btn = document.getElementById("deployBtn");
+
+      if (!name) {
+        statusEl.textContent = "";
+        btn.disabled = true;
+        return;
+      }
+
+      statusEl.textContent = "Checking availability...";
+      statusEl.className = "status";
+
+      checkTimer = setTimeout(async () => {
+        const res = await fetch(`${WORKER_URL}/check?name=${encodeURIComponent(name)}`);
+        const data = await res.json();
+        statusEl.textContent = data.message;
+        statusEl.className = data.available ? "status ok" : "status err";
+        btn.disabled = !data.available;
+      }, 400);
+    }
+
+    function loadFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById("htmlCode").value = reader.result; };
+      reader.readAsText(file);
+    }
+
+    async function deploySite() {
+      const name = document.getElementById("siteName").value.trim().toLowerCase();
+      const html = document.getElementById("htmlCode").value;
+      const btn = document.getElementById("deployBtn");
+      const resBox = document.getElementById("deployResult");
+
+      if (!html.trim()) return alert("Pahle HTML code dalein ya file select karein!");
+
+      btn.disabled = true;
+      btn.textContent = "Deploying to Telegram Cloud...";
+
+      const res = await fetch(`${WORKER_URL}/deploy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: currentUser.username,
+          password: currentUser.password,
+          name,
+          html
+        }),
+      });
+      const data = await res.json();
+
+      if (data.ok) {
+        const liveUrl = `${window.location.origin}/${data.slug}`;
+        resBox.innerHTML = `<span class="ok">Live ho gaya:</span> <a href="${liveUrl}" target="_blank" style="color:#38bdf8;">${liveUrl}</a>`;
+        currentUser.sites = data.sites;
+        localStorage.setItem("tg_host_user", JSON.stringify(currentUser));
+        renderSites();
+        document.getElementById("siteName").value = "";
+        document.getElementById("nameStatus").textContent = "";
+      } else {
+        resBox.innerHTML = `<span class="err">${data.error}</span>`;
+      }
+      btn.textContent = "Deploy Website";
+    }
+  </script>
+</body>
+</html>
